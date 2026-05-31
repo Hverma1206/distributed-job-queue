@@ -1,10 +1,11 @@
 import express from "express"
 import { redis } from "./config/redis"
 import { db } from "./config/db"
-
+import jobRoutes from "./jobs/job.controller";
 const app = express()
 
 app.use(express.json())
+app.use("/jobs", jobRoutes)
 
 app.get("/", async (_, res) => {
 
