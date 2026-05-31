@@ -1,49 +1,32 @@
-import { randomUUID } from "crypto";
 import { JobQueue } from "./job.queue";
 import { db } from "../config/db";
-import { redis } from "../config/redis";
 
 const queue = new JobQueue();
 const deadQueue = new JobQueue("dead_jobs");
-const workerId = process.env.WORKER_ID ?? `worker-${randomUUID()}`;
-const heartbeatKey = `worker:heartbeat:${workerId}`;
-const metricsKey = `worker:metrics:${workerId}`;
-const activeWorkersKey = "workers:active";
-const heartbeatTtlSeconds = 30;
-const heartbeatIntervalMs = 10_000;
+
+const workerId =
+  process.env.WORKER_ID ??
+  `worker-${Math.random().toString(36).slice(2, 8)}`;
+
+const metrics = {
+  processed: 0,
+  failed: 0,
+  retried: 0,
+  dead: 0,
+  startedAt: new Date(),
+};
+
+function logMetrics() {
+  console.log(
+    `[${workerId}] metrics processed=${metrics.processed} failed=${metrics.failed} retried=${metrics.retried} dead=${metrics.dead}`
+  );
+}
 
 async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function registerWorker() {
-  await redis.sadd(activeWorkersKey, workerId);
-  await redis.hset(metricsKey, {
-    started_at: new Date().toISOString(),
-    processed: "0",
-    failed: "0",
-    retried: "0",
-    dead: "0",
-  });
-  await refreshHeartbeat();
-}
-
-async function refreshHeartbeat() {
-  await redis.set(heartbeatKey, "1", "EX", heartbeatTtlSeconds);
-  await redis.hset(metricsKey, "last_seen", new Date().toISOString());
-}
-
-function startHeartbeat() {
-  setInterval(() => {
-    refreshHeartbeat().catch((error) => {
-      console.error(`[${workerId}] heartbeat failed`, error);
-    });
-  }, heartbeatIntervalMs);
-}
-
 async function startWorker() {
-  await registerWorker();
-  startHeartbeat();
   console.log(`[${workerId}] Worker started`);
 
   while (true) {
@@ -66,10 +49,8 @@ async function startWorker() {
         [jobId]
       );
 
-      // Simulate processing time
       await sleep(3000);
 
-      // Simulate random failures (40% chance)
       const shouldFail = Math.random() < 0.4;
 
       if (shouldFail) {
@@ -86,13 +67,16 @@ async function startWorker() {
         [jobId]
       );
 
-      await redis.hincrby(metricsKey, "processed", 1);
+      metrics.processed += 1;
       console.log(`[${workerId}] Completed Job ${jobId}`);
+      if (metrics.processed % 5 === 0) {
+        logMetrics();
+      }
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Unknown error";
 
+      metrics.failed += 1;
       console.error(`[${workerId}] Job ${jobId} failed`, error);
-      await redis.hincrby(metricsKey, "failed", 1);
 
       const retryResult = await db.query(
         `
@@ -118,7 +102,7 @@ async function startWorker() {
 
       if (retryRow.status === "RETRYING") {
         await queue.enqueue(jobId);
-        await redis.hincrby(metricsKey, "retried", 1);
+        metrics.retried += 1;
         console.log(
           `[${workerId}] Job ${jobId} retrying (attempt ${retryRow.attempts})`
         );
@@ -140,8 +124,7 @@ async function startWorker() {
 
         await deadQueue.enqueue(jobId);
 
-        await redis.hincrby(metricsKey, "dead", 1);
-
+        metrics.dead += 1;
         console.log(
           `[${workerId}] Job ${jobId} moved to DEAD (attempt ${retryRow.attempts})`
         );
