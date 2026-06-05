@@ -1,11 +1,11 @@
-import { Router } from "express";
+import { Router, json } from "express";
 import { JobService } from "./job.service";
 import { normalizeJobStatus } from "./types";
 
 const router = Router();
 const jobService = new JobService();
 
-router.post("/", async (req, res) => {
+router.post("/", json(), async (req, res) => {
   try {
     const { type, payload } = req.body;
 

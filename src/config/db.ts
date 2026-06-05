@@ -1,9 +1,9 @@
 import { Pool } from "pg"
 
 export const db = new Pool({
-  user: "himanshuverma",
-  host: "localhost",
-  database: "queue_system",
-  password: "",
-  port: 5432,
+  user: process.env.DB_USER ?? "himanshuverma",
+  host: process.env.DB_HOST ?? "localhost",
+  database: process.env.DB_NAME ?? "queue_system",
+  password: process.env.DB_PASSWORD ?? "",
+  port: Number(process.env.DB_PORT ?? 5432),
 })

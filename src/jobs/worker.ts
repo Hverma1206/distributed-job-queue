@@ -1,3 +1,4 @@
+import "dotenv/config"
 import { JobQueue } from "./job.queue";
 import { db } from "../config/db";
 
@@ -16,6 +17,16 @@ const metrics = {
   startedAt: new Date(),
 };
 
+let running = true;
+
+function shutdown() {
+  console.log(`[${workerId}] Shutting down gracefully...`);
+  running = false;
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+
 function logMetrics() {
   console.log(
     `[${workerId}] metrics processed=${metrics.processed} failed=${metrics.failed} retried=${metrics.retried} dead=${metrics.dead}`
@@ -29,8 +40,8 @@ async function sleep(ms: number) {
 async function startWorker() {
   console.log(`[${workerId}] Worker started`);
 
-  while (true) {
-    const result = await queue.dequeue();
+  while (running) {
+    const result = await queue.dequeue(5);
 
     if (!result) continue;
 
